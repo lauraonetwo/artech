@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Visualizer de micrófono</title>
+
+  <!-- p5.js y p5.sound desde CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.3/lib/p5.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.3/lib/addons/p5.sound.min.js"></script>
+
+  <style>
+    html, body { margin:0; height:100%; background:#0b0f13; color:#e5e7eb; font-family:system-ui, sans-serif; }
+    #ui {
+      position:fixed; inset:auto 1rem 1rem 1rem; display:flex; gap:.75rem; align-items:center; 
+      background:rgba(255,255,255,.04); padding:.75rem 1rem; border-radius:14px; backdrop-filter: blur(6px);
+      border:1px solid rgba(255,255,255,.08);
+    }
+    button {
+      border:1px solid rgba(255,255,255,.2); background:#111827; color:#e5e7eb; 
+      padding:.6rem 1rem; border-radius:12px; cursor:pointer; font-weight:600;
+    }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    .status { font-size:.9rem; opacity:.8; }
+    canvas { display:block; }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <button id="startBtn">🎤 Activar micrófono</button>
+    <button id="stopBtn" disabled>✋ Parar</button>
+    <span class="status" id="status">Sin iniciar</span>
+  </div>
+
+  <script>
+    let mic, fft, started = false, smoothedSpectrum = [];
+    const BARS = 96;    // nº de barras
+    const SMOOTH = 0.6; // suavizado visual (0..1)
+
+    function setup() {
+      createCanvas(window.innerWidth, window.innerHeight);
+      noStroke();
+      textFont('system-ui, sans-serif');
+      frameRate(60);
+    }
+
+    function windowResized() { resizeCanvas(window.innerWidth, window.innerHeight); }
+
+    async function startAudio() {
+      try {
+        // Requisito en móviles: reanudar contexto tras interacción
+        if (getAudioContext().state !== 'running') {
+          await getAudioContext().resume();
+        }
+        mic = new p5.AudioIn();
+        await mic.start();              // pedirá permiso al usuario
+        fft = new p5.FFT(0.8, 2048);    // suavizado FFT y tamaño
+        fft.setInput(mic);
+        started = true;
+        smoothedSpectrum = new Array(BARS).fill(0);
+        document.getElementById('status').textContent = 'Micrófono activo';
+        document.getElementById('startBtn').disabled = true;
+        document.getElementById('stopBtn').disabled = false;
+      } catch (err) {
+        console.error(err);
+        document.getElementById('status').textContent = 'Error: ' + (err.message || err);
+      }
+    }
+
+    function stopAudio() {
+      if (mic) { mic.stop(); }
+      started = false;
+      document.getElementById('status').textContent = 'Detenido';
+      document.getElementById('startBtn').disabled = false;
+      document.getElementById('stopBtn').disabled = true;
+    }
+
+    function draw() {
+      background(10, 12, 16);
+
+      // Título sutil
+      fill(180); textSize(14); text('Mic Visualizer (p5.js)', 16, 28);
+
+      if (!started || !fft) {
+        fill(120); textSize(16);
+        text('Pulsa “Activar micrófono”', 16, 52);
+        return;
+      }
+
+      // Obtener espectro y remuestrear a número fijo de barras
+      const spectrum = fft.analyze(); // array 0..255
+      const bars = new Array(BARS).fill(0);
+      for (let i = 0; i < BARS; i++) {
+        const idx = Math.floor(map(i, 0, BARS, 0, spectrum.length));
+        bars[i] = spectrum[idx] / 255; // normalizado 0..1
+      }
+
+      // Suavizado visual
+      for (let i = 0; i < BARS; i++) {
+        smoothedSpectrum[i] = SMOOTH * smoothedSpectrum[i] + (1 - SMOOTH) * bars[i];
+      }
+
+      // Dibujar barras centradas
+      const margin = 32;
+      const w = width - margin * 2;
+      const h = height - margin * 2 - 60;
+      const barW = w / BARS;
+
+      push();
+      translate(margin, height - margin);
+      for (let i = 0; i < BARS; i++) {
+        const v = smoothedSpectrum[i];
+        const barH = -pow(v, 1.5) * h; // curva para más “pegada”
+        // barra
+        fill(230);
+        rect(i * barW + barW * 0.1, 0, barW * 0.8, barH, 8);
+      }
+      pop();
+    }
+
+    // Botones
+    document.getElementById('startBtn').addEventListener('click', startAudio);
+    document.getElementById('stopBtn').addEventListener('click', stopAudio);
+  </script>
+</body>
+</html>
